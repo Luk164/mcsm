@@ -142,6 +142,12 @@ const formFields: FormField[] = [
     type: "checkbox",
     required: false,
   },
+  {
+    name: "ENABLE_COMMAND_BLOCK",
+    label: "Enable Command Blocks",
+    type: "checkbox",
+    required: false,
+  },
 ];
 
 const form = useCreateForm();

@@ -88,6 +88,22 @@ export async function buildServerSpec(
 
   if (data.HARDCORE) env.HARDCORE = "true";
   if (data.LEVEL !== "world") env.LEVEL = data.LEVEL;
+  if (data.IMPORTED_PACKAGE) {
+    env.STOP_DURATION ||= "300";
+    env.HARDCORE = String(data.HARDCORE);
+    env.LEVEL = data.LEVEL || "world";
+    env.SERVER_PORT = String(MC_PORT);
+    env.SERVER_IP = "";
+    env.OVERRIDE_SERVER_PROPERTIES = "true";
+    env.ENABLE_COMMAND_BLOCK = String(data.ENABLE_COMMAND_BLOCK);
+    env.LEVEL_TYPE = data.LEVEL_TYPE;
+    env.SEED = data.SEED ?? "";
+    env.PLAYER_IDLE_TIMEOUT = String(data.PLAYER_IDLE_TIMEOUT);
+    env.RESOURCE_PACK = data.RESOURCE_PACK ?? "";
+    env.RESOURCE_PACK_SHA1 = data.RESOURCE_PACK_SHA1 ?? "";
+    env.RESOURCE_PACK_ENFORCE = String(data.RESOURCE_PACK_ENFORCE);
+    env.HIDE_ONLINE_PLAYERS = String(data.HIDE_ONLINE_PLAYERS);
+  }
   if (data.FTB_MODPACK_ID) env.FTB_MODPACK_ID = data.FTB_MODPACK_ID;
   if (data.FTB_MODPACK_VERSION_ID)
     env.FTB_MODPACK_VERSION_ID = data.FTB_MODPACK_VERSION_ID;
@@ -115,6 +131,11 @@ export async function buildServerSpec(
       env.ENABLE_WHITELIST = String(data.ENABLE_WHITELIST);
   }
   if (data.VERSION) env.VERSION = data.VERSION.label;
+  if (data.LOADER_VERSION) {
+    if (data.type === "FORGE") env.FORGE_VERSION = data.LOADER_VERSION;
+    if (data.type === "NEOFORGE") env.NEOFORGE_VERSION = data.LOADER_VERSION;
+    if (data.type === "FABRIC") env.FABRIC_LOADER_VERSION = data.LOADER_VERSION;
+  }
 
   // --- Gameplay --------------------------------------------------------------
   env.MODE = data.MODE ?? "survival";

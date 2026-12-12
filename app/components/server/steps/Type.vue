@@ -12,7 +12,7 @@
           'hover:ring-primary cursor-pointer': !type.disabled,
           'opacity-50 cursor-not-allowed': type.disabled,
         }"
-        @click="!type.disabled && (form.type = type.value)"
+        @click="!type.disabled && selectType(type.value)"
       >
         <img :src="type.icon" :alt="type.name" class="size-12 shrink-0" />
         <div>
@@ -31,14 +31,28 @@
         v-for="field in choosenType?.customFields"
         :key="field.name"
         :name="field.name"
-        :label="field.label"
-        :required="field.required"
+        :label="
+          field.name === 'LOADER_VERSION' && !packageImported
+            ? `${field.label} (optional)`
+            : field.label
+        "
+        :required="
+          field.required ||
+          (packageImported &&
+            (field.name === 'VERSION' || field.name === 'LOADER_VERSION'))
+        "
+        :help="
+          packageImported &&
+          (field.name === 'VERSION' || field.name === 'LOADER_VERSION')
+            ? 'Required for a server-files ZIP; use the version specified by the pack.'
+            : undefined
+        "
       >
         <USelectMenu
           v-if="field.type === 'version'"
           v-model="version"
           :items="versionOptions"
-          placeholder="Latest"
+          :placeholder="packageImported ? 'Select a version' : 'Latest'"
           class="w-full"
         />
         <UInput
@@ -65,7 +79,14 @@ import fabric from "~/assets/fabric.png";
 import forge from "~/assets/forge.svg";
 import neoforge from "~/assets/neoforge.svg";
 
+defineProps<{ packageImported: boolean }>();
+
 const form = useCreateForm();
+
+function selectType(type: string) {
+  if (form.value.type !== type) form.value.LOADER_VERSION = null;
+  form.value.type = type;
+}
 
 const { data: versionOptions } = useFetch<VersionOption[]>(
   "/api/minecraft/versions",
@@ -167,7 +188,14 @@ const types: {
     value: "FABRIC",
     description: "Fabric is a modular, lightweight mod loader for Minecraft",
     icon: fabric,
-    customFields: [versionField],
+    customFields: [
+      versionField,
+      {
+        name: "LOADER_VERSION",
+        label: "Loader version",
+        type: "text",
+      },
+    ],
   },
   {
     name: "Forge",
@@ -175,14 +203,29 @@ const types: {
     description:
       "Minecraft Forge is a free, open-source server that allows players to install and run Minecraft mods.",
     icon: forge,
-    customFields: [versionField],
+    customFields: [
+      versionField,
+      {
+        name: "LOADER_VERSION",
+        label: "Loader version",
+        type: "text",
+        placeholder: "47.1.3",
+      },
+    ],
   },
   {
     name: "NeoForge",
     value: "NEOFORGE",
     description: "A modding API for Minecraft: Java Edition, based on Forge",
     icon: neoforge,
-    customFields: [versionField],
+    customFields: [
+      versionField,
+      {
+        name: "LOADER_VERSION",
+        label: "Loader version",
+        type: "text",
+      },
+    ],
   },
 ];
 

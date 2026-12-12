@@ -36,6 +36,9 @@
         <ReviewRow v-if="versionLabel" label="Version">
           {{ versionLabel }}
         </ReviewRow>
+        <ReviewRow v-if="form.LOADER_VERSION" label="Loader version">
+          {{ form.LOADER_VERSION }}
+        </ReviewRow>
         <ReviewRow label="JVM heap memory">{{ form.memory ?? "—" }}</ReviewRow>
         <ReviewRow label="Container RAM">
           {{

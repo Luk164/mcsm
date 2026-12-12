@@ -61,6 +61,10 @@ export const serverConfigSchema = v.object({
   CF_SLUG: v.nullable(v.string()),
   CF_API_KEY: v.nullable(v.string()),
   CF_FILE_ID: v.nullable(v.string()),
+  /** Explicit loader version for manually installed modpacks. */
+  LOADER_VERSION: v.nullish(v.pipe(v.string(), v.maxLength(100)), null),
+  /** A server created from a one-time server-files import. */
+  IMPORTED_PACKAGE: v.optional(v.boolean(), false),
 
   // --- Gameplay --------------------------------------------------------------
   MODE: v.optional(

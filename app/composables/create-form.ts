@@ -25,6 +25,8 @@ export type CreateForm = {
   CF_SLUG: string | null;
   CF_API_KEY: string | null;
   CF_FILE_ID: string | null;
+  LOADER_VERSION: string | null;
+  IMPORTED_PACKAGE: boolean;
 
   // Gameplay
   MODE: "survival" | "creative" | "adventure" | "spectator";
@@ -107,6 +109,8 @@ export const defaultCreateForm = (): CreateForm => ({
   CF_SLUG: null,
   CF_API_KEY: null,
   CF_FILE_ID: null,
+  LOADER_VERSION: null,
+  IMPORTED_PACKAGE: false,
 
   // Gameplay
   MODE: "survival",

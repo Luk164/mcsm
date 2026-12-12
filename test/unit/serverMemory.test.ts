@@ -24,6 +24,43 @@ function config(overrides: Record<string, unknown> = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("server memory", () => {
+  it("selects the requested Forge version and preserves imported server controls", async () => {
+    vi.stubGlobal("useRuntimeConfig", () => ({ docker: {}, rcon: {} }));
+    vi.stubGlobal("useSecrets", () => ({ getAll: async () => ({}) }));
+    const data = config({
+      type: "FORGE",
+      VERSION: { label: "1.20.1", value: "1.20.1" },
+      LOADER_VERSION: "47.1.3",
+      JAVA_VERSION: "java17",
+      IMPORTED_PACKAGE: true,
+      memory: "6GB",
+      customEnv: [{ key: "SERVER_PORT", value: "12345" }],
+    });
+    const spec = await buildServerSpec(data);
+    expect(spec.image).toBe("itzg/minecraft-server:java17");
+    expect(spec.env).toMatchObject({
+      TYPE: "FORGE",
+      VERSION: "1.20.1",
+      FORGE_VERSION: "47.1.3",
+      MEMORY: "6G",
+      ENABLE_RCON: "true",
+      STOP_DURATION: "300",
+      SERVER_PORT: "25565",
+      LEVEL: "world",
+      HARDCORE: "false",
+    });
+  });
+
+  it("preserves an explicitly configured imported-server stop duration", async () => {
+    vi.stubGlobal("useRuntimeConfig", () => ({ docker: {}, rcon: {} }));
+    vi.stubGlobal("useSecrets", () => ({ getAll: async () => ({}) }));
+    const data = config({
+      IMPORTED_PACKAGE: true,
+      customEnv: [{ key: "STOP_DURATION", value: "420" }],
+    });
+    const spec = await buildServerSpec(data);
+    expect(spec.env.STOP_DURATION).toBe("420");
+  });
   it("preserves the default cap for configs stored before these settings existed", () => {
     const legacy = config({
       memoryOverhead: undefined,

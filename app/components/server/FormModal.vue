@@ -12,7 +12,9 @@
     <template #body>
       <UStepper v-model="step" :items="steps">
         <template #type>
-          <ServerStepsType />
+          <ServerStepsType
+            :package-imported="packageStatus === 'uploading' || !!serverPackage"
+          />
         </template>
         <template #details>
           <ServerStepsDetails />
@@ -24,6 +26,15 @@
           <ServerStepsReview />
         </template>
       </UStepper>
+      <ServerStepsPackageImport
+        v-if="
+          !isEdit && ['FORGE', 'NEOFORGE', 'FABRIC'].includes(form.type ?? '')
+        "
+        v-show="step === 0"
+        v-model="serverPackage"
+        v-model:status="packageStatus"
+        class="mt-4"
+      />
     </template>
 
     <template #footer>
@@ -42,7 +53,7 @@
         <UButton
           v-if="step < steps.length - 1"
           trailing-icon="i-heroicons-arrow-right-20-solid"
-          @click="step++"
+          @click="nextStep"
         >
           Next
         </UButton>
@@ -62,7 +73,11 @@
           <UButton
             icon="i-heroicons-rocket-launch-20-solid"
             :loading="loading"
-            :disabled="!isEdit && !eulaAccepted"
+            :disabled="
+              (!isEdit && !eulaAccepted) ||
+              packageStatus === 'uploading' ||
+              packageStatus === 'error'
+            "
             @click="submit"
           >
             {{ isEdit ? "Save Changes" : "Create Server" }}
@@ -105,6 +120,13 @@ const step = ref(0);
 const loading = ref(false);
 // Minecraft's EULA must be accepted by the user, never on their behalf.
 const eulaAccepted = ref(false);
+const serverPackage = ref<{
+  token: string;
+  files: number;
+  modFiles: number;
+  scripts: { path: string; content: string; truncated: boolean }[];
+} | null>(null);
+const packageStatus = ref<"idle" | "uploading" | "ready" | "error">("idle");
 
 const isEdit = computed(() => state.value.mode === "edit");
 
@@ -115,11 +137,38 @@ watch(
     if (open) {
       step.value = 0;
       eulaAccepted.value = false;
+      serverPackage.value = null;
+      packageStatus.value = "idle";
     }
   }
 );
 
+function validatePackageVersions() {
+  if (
+    serverPackage.value &&
+    (!["FORGE", "NEOFORGE", "FABRIC"].includes(form.value.type ?? "") ||
+      !form.value.VERSION ||
+      !form.value.LOADER_VERSION)
+  ) {
+    toast.add({
+      title: "Minecraft and loader versions required",
+      description:
+        "Choose a supported loader and enter the package's exact versions.",
+      color: "error",
+    });
+    step.value = 0;
+    return false;
+  }
+  return true;
+}
+
+function nextStep() {
+  if (step.value === 0 && !validatePackageVersions()) return;
+  step.value++;
+}
+
 async function submit() {
+  if (!validatePackageVersions()) return;
   loading.value = true;
   try {
     if (isEdit.value && state.value.serverId) {
@@ -130,7 +179,11 @@ async function submit() {
     } else {
       await $fetch("/api/server/create", {
         method: "POST",
-        body: { ...form.value, eula: eulaAccepted.value },
+        body: {
+          ...form.value,
+          eula: eulaAccepted.value,
+          packageToken: serverPackage.value?.token,
+        },
       });
     }
 
@@ -147,9 +200,8 @@ async function submit() {
   } catch (error) {
     toast.add({
       title: "Error",
-      description: isEdit.value
-        ? "Failed to update server."
-        : "Failed to create server.",
+      description:
+        error instanceof Error ? error.message : "Server request failed.",
       color: "error",
     });
   } finally {

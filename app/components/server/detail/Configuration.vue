@@ -54,6 +54,15 @@
           />
         </UFormField>
 
+        <UFormField
+          v-if="['FORGE', 'NEOFORGE', 'FABRIC'].includes(form.type ?? '')"
+          label="Loader version"
+          name="LOADER_VERSION"
+          help="Leave empty to use the image's default loader version."
+        >
+          <UInput v-model="loaderVersion" class="w-full max-w-xs" />
+        </UFormField>
+
         <template v-if="form.type === 'FTBA'">
           <UFormField label="Modpack ID" name="FTB_MODPACK_ID" required>
             <UInput v-model="ftbModpackId" class="w-full max-w-xs" />
@@ -696,6 +705,7 @@ type NullableKey =
   | "FTB_MODPACK_VERSION_ID"
   | "CF_SLUG"
   | "CF_FILE_ID"
+  | "LOADER_VERSION"
   | "SEED"
   | "ICON"
   | "TZ"
@@ -716,6 +726,7 @@ const ftbModpackId = nullableField("FTB_MODPACK_ID");
 const ftbModpackVersionId = nullableField("FTB_MODPACK_VERSION_ID");
 const cfSlug = nullableField("CF_SLUG");
 const cfFileId = nullableField("CF_FILE_ID");
+const loaderVersion = nullableField("LOADER_VERSION");
 const seed = nullableField("SEED");
 const icon = nullableField("ICON");
 const timezone = nullableField("TZ");

@@ -1,4 +1,5 @@
 import Docker from "dockerode";
+import { randomUUID } from "node:crypto";
 import type { H3Event } from "h3";
 import type { ServerConfig } from "../schema/server.schema";
 
@@ -121,6 +122,35 @@ function parseConfig(labels: Record<string, string> = {}): ServerConfig | null {
   }
 }
 
+/** Give imported modpacks enough time to save before Docker sends SIGKILL. */
+export function shutdownGraceSeconds(
+  config: Pick<ServerConfig, "IMPORTED_PACKAGE"> | null,
+  environment: string[] = []
+) {
+  if (!config?.IMPORTED_PACKAGE) return 10;
+
+  function seconds(key: string, fallback: number) {
+    const raw = environment
+      .find((entry) => entry.startsWith(`${key}=`))
+      ?.slice(key.length + 1);
+    if (raw === undefined) return fallback;
+    const value = Number(raw);
+    if (/^\d+$/.test(raw) && Number.isSafeInteger(value) && value <= 2147480000)
+      return value;
+    console.warn(
+      `[mcsm] Invalid ${key}; using ${fallback} seconds for shutdown`
+    );
+    return fallback;
+  }
+
+  const duration = seconds("STOP_DURATION", 300);
+  if (duration === 0) return -1;
+  return Math.max(
+    330,
+    duration + seconds("STOP_SERVER_ANNOUNCE_DELAY", 0) + 30
+  );
+}
+
 export type ProvisionOptions = {
   /** Container name, e.g. `mc-my-server`. Must be unique on the host. */
   name: string;
@@ -144,6 +174,8 @@ export type ProvisionOptions = {
   restartPolicy?: string;
   /** Publish this UDP port 1:1 and write it into the voice chat config. */
   voiceChat?: VoiceChatSpec;
+  /** Populate a new container's data before voice configuration and startup. */
+  prepare?: (container: Docker.Container) => Promise<void>;
 };
 
 export type VoiceChatSpec = {
@@ -220,7 +252,7 @@ export const useDocker = (event?: H3Event, hostId = "default") => {
   }
 
   /** Delete a world by the Binds source it is mounted from. Best-effort. */
-  async function removeWorld(source: string) {
+  async function removeWorld(source: string, strict = false) {
     try {
       if (!source.startsWith("/")) {
         await docker.getVolume(source).remove();
@@ -230,14 +262,20 @@ export const useDocker = (event?: H3Event, hostId = "default") => {
       const parent = source.slice(0, slash) || "/";
       const name = source.slice(slash + 1);
       // Guards the rm -rf against a bind that isn't a world directory.
-      if (!/^[a-z0-9-]+$/.test(name)) return;
+      if (!/^[a-z0-9-]+$/.test(name)) {
+        if (strict) throw new Error("Unsafe world directory name");
+        return;
+      }
       await ensureImage(HELPER_IMAGE);
-      await runHelper(
+      const result = await runHelper(
         docker,
         ["rm", "-rf", `/parent/${name}`],
         [`${parent}:/parent`]
       );
-    } catch {
+      if (strict && result.exitCode !== 0)
+        throw new Error(`Could not remove incomplete world: ${result.output}`);
+    } catch (error) {
+      if (strict) throw error;
       // Volume in use or already gone — ignore.
     }
   }
@@ -319,24 +357,95 @@ export const useDocker = (event?: H3Event, hostId = "default") => {
       ? (options.volumeSource ?? worldSource(options.volume))
       : undefined;
 
-    const container = await docker.createContainer({
-      name: options.name,
-      Image: options.image,
-      Env: Object.entries(options.env).map(([key, value]) => `${key}=${value}`),
-      Labels: options.labels,
-      ExposedPorts: {
-        [`${port}/tcp`]: {},
-        ...(voice ? { [`${voice.port}/udp`]: {} } : {}),
-      },
-      HostConfig: {
-        Memory: options.memoryBytes,
-        RestartPolicy: { Name: options.restartPolicy ?? "unless-stopped" },
-        Binds: source ? [`${source}:/data`] : undefined,
-        NetworkMode: network,
-        PortBindings:
-          Object.keys(portBindings).length > 0 ? portBindings : undefined,
-      },
-    });
+    if (options.prepare) {
+      if (!source) throw new Error("Package import requires a data volume");
+      const staging = await docker.createContainer({
+        name: `mcsm-import-${randomUUID()}`,
+        Image: options.image,
+        Env: Object.entries(options.env).map(
+          ([key, value]) => `${key}=${value}`
+        ),
+        Labels: { "mcsm.helper": "true" },
+        HostConfig: {
+          Binds: source ? [`${source}:/data`] : undefined,
+          NetworkMode: "none",
+          RestartPolicy: { Name: "no" },
+        },
+      });
+      try {
+        await options.prepare(staging);
+        await staging.remove({ force: true });
+      } catch (error) {
+        try {
+          await staging.remove({ force: true });
+          if (source) await removeWorld(source, true);
+        } catch (cleanupError) {
+          console.error(
+            "[mcsm] Failed to clean up incomplete import:",
+            cleanupError
+          );
+          throw new Error(
+            "Package import failed and cleanup was incomplete; check server logs",
+            {
+              cause: error,
+            }
+          );
+        }
+        throw error;
+      }
+    }
+
+    let container: Docker.Container;
+    try {
+      const environment = Object.entries(options.env).map(
+        ([key, value]) => `${key}=${value}`
+      );
+      const imported = parseConfig(options.labels)?.IMPORTED_PACKAGE;
+      container = await docker.createContainer({
+        name: options.name,
+        Image: options.image,
+        Env: environment,
+        Labels: options.labels,
+        ...(imported
+          ? {
+              StopTimeout: shutdownGraceSeconds(
+                { IMPORTED_PACKAGE: true },
+                environment
+              ),
+            }
+          : {}),
+        ExposedPorts: {
+          [`${port}/tcp`]: {},
+          ...(voice ? { [`${voice.port}/udp`]: {} } : {}),
+        },
+        HostConfig: {
+          Memory: options.memoryBytes,
+          RestartPolicy: { Name: options.restartPolicy ?? "unless-stopped" },
+          Binds: source ? [`${source}:/data`] : undefined,
+          NetworkMode: network,
+          PortBindings:
+            Object.keys(portBindings).length > 0 ? portBindings : undefined,
+        },
+      });
+    } catch (error) {
+      if (options.prepare && source) {
+        try {
+          await removeWorld(source, true);
+        } catch (cleanupError) {
+          console.error(
+            "[mcsm] Failed to clean up incomplete import:",
+            cleanupError
+          );
+          throw new Error(
+            "Package import failed and cleanup was incomplete; check server logs",
+            {
+              cause: error,
+            }
+          );
+        }
+      }
+      throw error;
+    }
 
     // On failure the container stays (unstarted) like after a failed start,
     // so a recreate never loses the config stored in its labels.
@@ -411,9 +520,14 @@ export const useDocker = (event?: H3Event, hostId = "default") => {
     const info = await container.inspect();
 
     try {
-      await container.stop({ t: 10 });
-    } catch {
-      // Already stopped — ignore.
+      await container.stop({
+        t: shutdownGraceSeconds(
+          parseConfig(info.Config?.Labels),
+          info.Config?.Env
+        ),
+      });
+    } catch (error) {
+      if ((error as { statusCode?: number }).statusCode !== 304) throw error;
     }
     await container.remove({ force: true });
 
@@ -435,8 +549,15 @@ export const useDocker = (event?: H3Event, hostId = "default") => {
 
   /** Stop a running container (no-op if already stopped). */
   async function stopServer(id: string) {
+    const container = docker.getContainer(id);
+    const info = await container.inspect();
     try {
-      await docker.getContainer(id).stop({ t: 10 });
+      await container.stop({
+        t: shutdownGraceSeconds(
+          parseConfig(info.Config?.Labels),
+          info.Config?.Env
+        ),
+      });
     } catch (error) {
       // 304 = already stopped.
       if ((error as { statusCode?: number }).statusCode !== 304) throw error;
@@ -445,7 +566,14 @@ export const useDocker = (event?: H3Event, hostId = "default") => {
 
   /** Restart a container (starts it if it was stopped). */
   async function restartServer(id: string) {
-    await docker.getContainer(id).restart({ t: 10 });
+    const container = docker.getContainer(id);
+    const info = await container.inspect();
+    await container.restart({
+      t: shutdownGraceSeconds(
+        parseConfig(info.Config?.Labels),
+        info.Config?.Env
+      ),
+    });
   }
 
   return {

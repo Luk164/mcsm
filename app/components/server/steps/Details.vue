@@ -128,6 +128,7 @@ watch(domains, (domains) => {
 const memoryOptions = [
   { label: "2GB", value: "2GB", icon: "i-heroicons-user-16-solid" },
   { label: "4GB", value: "4GB", icon: "i-heroicons-users-16-solid" },
+  { label: "6GB", value: "6GB", icon: "i-heroicons-users-16-solid" },
   { label: "8GB", value: "8GB", icon: "i-heroicons-user-group-16-solid" },
 ];
 
