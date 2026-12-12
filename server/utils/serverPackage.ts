@@ -9,6 +9,7 @@ import crc32 from "crc-32";
 import { pack } from "tar-stream";
 import { open, type Entry, type ZipFile } from "yauzl";
 import type Docker from "dockerode";
+import { hasModrinthProject } from "../../shared/utils/modrinthProjects";
 
 const MAX_UPLOAD = 2 * 1024 ** 3;
 const MAX_EXTRACTED = 4 * 1024 ** 3;
@@ -295,7 +296,11 @@ function excluded(path: string) {
 
 export function checkServerPackageIntegrations(
   token: string,
-  options: { BLUEMAP: boolean; VOICE_CHAT: boolean }
+  options: {
+    BLUEMAP: boolean;
+    VOICE_CHAT: boolean;
+    MODRINTH_PROJECTS?: string | null;
+  }
 ) {
   const item = staged.get(token);
   if (!item)
@@ -304,7 +309,11 @@ export function checkServerPackageIntegrations(
     .filter((entry) => entry.name.startsWith(item.base))
     .map((entry) => entry.name.slice(item.base.length).toLowerCase())
     .filter((name) => name.startsWith("mods/") && name.endsWith(".jar"));
-  if (options.BLUEMAP && jars.some((name) => /\/bluemap[-_.]/.test(name)))
+  if (
+    (options.BLUEMAP ||
+      hasModrinthProject(options.MODRINTH_PROJECTS, "bluemap")) &&
+    jars.some((name) => /\/bluemap[-_.]/.test(name))
+  )
     throw new ServerPackageError(
       "The package appears to include BlueMap; disable automatic BlueMap installation to avoid duplicate mods"
     );
@@ -315,6 +324,18 @@ export function checkServerPackageIntegrations(
     throw new ServerPackageError(
       "The package appears to include voice chat; disable automatic voice chat installation to avoid duplicate mods"
     );
+  for (const [slug, pattern, title] of [
+    ["chunky", /\/chunky[-_.]/, "Chunky"],
+    ["distanthorizons", /\/distanthorizons[-_.]/, "Distant Horizons"],
+  ] as const) {
+    if (
+      hasModrinthProject(options.MODRINTH_PROJECTS, slug) &&
+      jars.some((name) => pattern.test(name))
+    )
+      throw new ServerPackageError(
+        `The package appears to include ${title}; remove it from Modrinth projects to avoid duplicate mods`
+      );
+  }
 }
 
 export async function discardServerPackage(token: string) {

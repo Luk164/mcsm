@@ -22,6 +22,9 @@
         <template #properties>
           <ServerStepsServerProperties />
         </template>
+        <template #mods>
+          <ServerStepsMods />
+        </template>
         <template #review>
           <ServerStepsReview />
         </template>
@@ -108,6 +111,11 @@ const steps = [
     title: "Server Properties",
     icon: "i-heroicons-cog-6-tooth-20-solid",
     slot: "properties" as const,
+  },
+  {
+    title: "Mods & Plugins",
+    icon: "i-heroicons-puzzle-piece",
+    slot: "mods" as const,
   },
   {
     title: "Review",

@@ -166,4 +166,21 @@ describe("server package import", () => {
       await discardServerPackage(staged.token);
     }
   });
+
+  it("rejects duplicate selected curated mods in a package", async () => {
+    const staged = await stageServerPackage(
+      Readable.from([zip({ "mods/DistantHorizons-3.4.1.jar": "jar" })])
+    );
+    try {
+      expect(() =>
+        checkServerPackageIntegrations(staged.token, {
+          BLUEMAP: false,
+          VOICE_CHAT: false,
+          MODRINTH_PROJECTS: "chunky,distanthorizons",
+        })
+      ).toThrow("Distant Horizons");
+    } finally {
+      await discardServerPackage(staged.token);
+    }
+  });
 });
